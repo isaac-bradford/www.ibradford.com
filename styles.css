@@ -33,10 +33,11 @@ body {
 #terminal {
     container-type: inline-size;
     width: 100%;
-    aspect-ratio: 4 / 3;
+    height: 100dvh;
     padding: 4.5% 6%;
     box-sizing: border-box;
-    overflow: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
     position: relative;
 }
 
@@ -82,4 +83,9 @@ body {
     background-color: var(--text-color);
     vertical-align: text-bottom;
     animation: blink 1s step-end infinite;
+}
+
+#prompt-form:not(:focus-within) .block-caret {
+    background-color: transparent;
+    animation: none;
 }

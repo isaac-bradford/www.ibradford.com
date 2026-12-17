@@ -13,34 +13,16 @@
 
     <main id="terminal">
 
-        <div class="output">
-
-            <div class="logon-attempt">
-                <p>LOGON: [user input]</p>
-                <p>IDENTIFICATION NOT RECOGNIZED BY SYSTEM</p>
-                <p>HINT: TITLE</p>
-            </div>
-
-            <div class="logon-attempt">
-                <p>LOGON: [user input]</p>
-                <p>IDENTIFICATION NOT RECOGNIZED BY SYSTEM</p>
-                <p>HINT: TITLE OF WEBPAGE</p>
-            </div>
-
-            <div class="logon-attempt">
-                <p>LOGON: [user input]</p>
-                <p>IDENTIFICATION NOT RECOGNIZED BY SYSTEM</p>
-                <p>HINT: Joshua</p>
-            </div>
-
+        <div id="output">
+            <!-- dynamic -->
         </div>
 
-        <div class="input">
+        <div id="input">
 
             <form id="prompt-form">
                 <label id="prompt-label" for="prompt-input">LOGON:</label>
                 <span id="typed-text"></span><span class="block-caret" aria-hidden="true"></span>
-                <input id="prompt-input" type="text" autocomplete="off" spellcheck="false" autofocus>
+                <input id="prompt-input" name="prompt-input" type="text" autocomplete="off" spellcheck="false" autofocus>
             </form>
 
         </div>
