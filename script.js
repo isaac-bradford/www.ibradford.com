@@ -1,13 +1,13 @@
 import {
-    SCREEN_1,
-    SCREEN_2_HEADER,
-    SCREEN_2_FLASH,
-    SCREEN_2_BODY,
-    SCREEN_3,
-    SCREEN_4,
-    SCREEN_5,
-    SCREEN_6,
-    CUTAWAY_BURSTS,
+	SCREEN_1,
+	SCREEN_2_HEADER,
+	SCREEN_2_FLASH,
+	SCREEN_2_BODY,
+	SCREEN_3,
+	SCREEN_4,
+	SCREEN_5,
+	SCREEN_6,
+	CUTAWAY_BURSTS,
 } from "./screen-templates.js";
 
 // HTML Elements
@@ -20,6 +20,11 @@ const typedText = document.getElementById("typed-text");
 const promptInput = document.getElementById("prompt-input");
 
 // Constants
+const STATUS = Object.freeze({
+	AUTH: "AUTH",
+	CONNECTING: "CONNECTING",
+	CHAT: "CHAT",
+});
 const PASSWORD = "Joshua";
 const INVALID_PASSWORD_MESSAGE = "IDENTIFICATION NOT RECOGNIZED BY SYSTEM";
 const PASSWORD_HINTS = ["NAME", "TITLE OF WEBPAGE", "Joshua"];
@@ -28,6 +33,8 @@ const TEXT_OUTPUT_RATE = 1000 / CHARS_PER_SECOND;
 const PAUSE_TIME = 500;
 
 // Variables
+let mode = STATUS.AUTH;
+let messages = [{ role: "system", content: "" }];
 let attemptCount = 0;
 let isLocked = false;
 
@@ -39,172 +46,201 @@ body.addEventListener("click", () => promptInput.focus());
 
 // Visible input - real input element is hidden for easier custom caret alignment
 promptInput.addEventListener("input", () => {
-    typedText.textContent = promptInput.value;
+	typedText.textContent = promptInput.value;
 });
 
 // Prompt form submission
 form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (isLocked) return;
+	event.preventDefault();
+	if (isLocked) return;
 
-    const formData = new FormData(form);
-    const promptData = String(formData.get("prompt-input") ?? "").trim();
+	const formData = new FormData(form);
+	const promptData = String(formData.get("prompt-input") ?? "").trim();
 
-    isLocked = true;
-    form.reset();
-    typedText.textContent = "";
+	isLocked = true;
+	form.reset();
+	typedText.textContent = "";
 
-    if (promptData === PASSWORD) {
-        promptInput.readOnly = true;
-        promptLabel.hidden = true;
+	if (mode === STATUS.AUTH) {
+		if (promptData === PASSWORD) {
+			mode = STATUS.CONNECTING;
 
-        createLine(output).textContent = `LOGON: ${PASSWORD}`;
-        await sleep(PAUSE_TIME);
+			promptInput.readOnly = true;
+			promptLabel.hidden = true;
 
-        await logon();
+			createLine(output).textContent = `LOGON: ${PASSWORD}`;
+			await sleep(PAUSE_TIME);
 
-        promptInput.readOnly = false;
-    }
-    else {
-        form.hidden = true;
-        await addLogonAttempt(promptData);
-        await sleep(PAUSE_TIME);
-        form.hidden = false;
-    }
+			await logon();
 
-    terminal.scrollTop = terminal.scrollHeight;
-    isLocked = false;
-    promptInput.focus();
+			promptInput.readOnly = false;
+		} else {
+			form.hidden = true;
+			await addLogonAttempt(promptData);
+			await sleep(PAUSE_TIME);
+			form.hidden = false;
+		}
+	}
+
+	if (mode === STATUS.CHAT) {
+		if (promptData !== "" && promptData !== null) {
+			form.hidden = true;
+
+			const sentMessage = document.createElement("div");
+			sentMessage.className = "message";
+			output.append(sentMessage);
+
+			messages.push({ role: "user", content: promptData });
+			createLine(sentMessage).textContent = promptData;
+
+			const receivedMessage = document.createElement("div");
+			receivedMessage.className = "message";
+			output.append(receivedMessage);
+
+			const reply = await getReply(messages);
+			const line = createLine(receivedMessage);
+			await typeLine(reply, line);
+
+			form.hidden = false;
+		}
+	}
+
+	terminal.scrollTop = terminal.scrollHeight;
+	isLocked = false;
+	promptInput.focus();
 });
 
-const fixedRateOutput = async (text, element) => {
-    for (const char of text) {
-        element.textContent += char;
-        terminal.scrollTop = terminal.scrollHeight;
-        await sleep(TEXT_OUTPUT_RATE);
-    }
-}
+const typeLine = async (text, element) => {
+	for (const char of text) {
+		element.textContent += char;
+		terminal.scrollTop = terminal.scrollHeight;
+		await sleep(TEXT_OUTPUT_RATE);
+	}
+};
 
 // Create new paragraph and append it to element
 const createLine = (element) => {
-    const p = document.createElement("p");
-    element.append(p);
-    return p;
-}
+	const p = document.createElement("p");
+	element.append(p);
+	return p;
+};
 
 // Authentication and output
 const addLogonAttempt = async (promptInput) => {
-    const hintIndex = Math.min(attemptCount++, PASSWORD_HINTS.length - 1);
-    const hint = PASSWORD_HINTS[hintIndex];
+	const hintIndex = Math.min(attemptCount++, PASSWORD_HINTS.length - 1);
+	const hint = PASSWORD_HINTS[hintIndex];
 
-    const logonAttempt = document.createElement("div");
-    logonAttempt.className = "logon-attempt";
-    output.append(logonAttempt);
+	const logonAttempt = document.createElement("div");
+	logonAttempt.className = "message";
+	output.append(logonAttempt);
 
-    createLine(logonAttempt).textContent = `LOGON: ${promptInput}`;
+	createLine(logonAttempt).textContent = `LOGON: ${promptInput}`;
 
-    const lines = [
-        INVALID_PASSWORD_MESSAGE,
-        `HINT: ${hint}`,
-    ];
+	const lines = [INVALID_PASSWORD_MESSAGE, `HINT: ${hint}`];
 
-    for (const text of lines) {
-        const line = createLine(logonAttempt);
-        await fixedRateOutput(text, line);
-    }
+	for (const text of lines) {
+		const line = createLine(logonAttempt);
+		await typeLine(text, line);
+	}
 };
 
 // Render a single screen line
 const buildLine = (line) => {
-    const p = document.createElement("p");
+	const p = document.createElement("p");
 
-    if (line.length === 0 || (line.length === 1 && line[0] === "")) {
-        p.textContent = "\u00A0"; // No-break space
-        return p;
-    }
+	if (line.length === 0 || (line.length === 1 && line[0] === "")) {
+		p.textContent = "\u00A0"; // No-break space
+		return p;
+	}
 
-    for (const seg of line) {
-        if (typeof seg === "string") {
-            p.append(seg);
-        } else {
-            const span = document.createElement("span");
-            span.className = "crt-invert";
-            span.textContent = seg.text;
-            p.append(span);
-        }
-    }
+	for (const seg of line) {
+		if (typeof seg === "string") {
+			p.append(seg);
+		} else {
+			const span = document.createElement("span");
+			span.className = "crt-invert";
+			span.textContent = seg.text;
+			p.append(span);
+		}
+	}
 
-    return p;
+	return p;
 };
 
 const renderScreen = (lines) => {
-    output.replaceChildren(...lines.map(buildLine));
+	output.replaceChildren(...lines.map(buildLine));
 };
 
 // Load LLM and screens
 const logon = async () => {
-    // Finish the ~2.4s post-Enter pause while keeping the caret on the blank line
-    await sleep(1900);
-    form.hidden = true;
+	// Finish the ~2.4s post-Enter pause while keeping the caret on the blank line
+	await sleep(1900);
+	form.hidden = true;
 
-    // 00:04.6 – 00:05.3: Screen clears to black
-    output.classList.add("transition-screen");
-    output.replaceChildren();
-    await sleep(700);
+	// 00:04.6 – 00:05.3: Screen clears to black
+	output.classList.add("transition-screen");
+	output.replaceChildren();
+	await sleep(700);
 
-    // 00:05.3 – 00:05.8: Screen 1 + blank flash
-    renderScreen(SCREEN_1);
-    await sleep(300);
-    output.replaceChildren();
-    await sleep(200);
+	// 00:05.3 – 00:05.8: Screen 1 + blank flash
+	renderScreen(SCREEN_1);
+	await sleep(300);
+	output.replaceChildren();
+	await sleep(200);
 
-    // 00:05.8 – 00:06.4: Screen 2 (brief flash, then rapid line-by-line paint)
-    renderScreen(SCREEN_2_FLASH);
-    await sleep(120);
+	// 00:05.8 – 00:06.4: Screen 2 (brief flash, then rapid line-by-line paint)
+	renderScreen(SCREEN_2_FLASH);
+	await sleep(120);
 
-    renderScreen(SCREEN_2_HEADER);
-    for (const line of SCREEN_2_BODY) {
-        output.append(buildLine(line));
-        await sleep(50);
-    }
-    await sleep(90);
+	renderScreen(SCREEN_2_HEADER);
+	for (const line of SCREEN_2_BODY) {
+		output.append(buildLine(line));
+		await sleep(50);
+	}
+	await sleep(90);
 
-    // 00:06.5 – 00:06.8: Screen 3 + blank flash
-    renderScreen(SCREEN_3);
-    await sleep(200);
-    output.replaceChildren();
-    await sleep(100);
+	// 00:06.5 – 00:06.8: Screen 3 + blank flash
+	renderScreen(SCREEN_3);
+	await sleep(200);
+	output.replaceChildren();
+	await sleep(100);
 
-    // 00:06.8 – 00:07.5: Screen 4 & Screen 5
-    renderScreen(SCREEN_4);
-    await sleep(400);
-    renderScreen(SCREEN_5);
-    await sleep(200);
+	// 00:06.8 – 00:07.5: Screen 4 & Screen 5
+	renderScreen(SCREEN_4);
+	await sleep(400);
+	renderScreen(SCREEN_5);
+	await sleep(200);
 
-    // 00:07.5 – 00:11.6: Cutaway relay bursts
-    for (const step of CUTAWAY_BURSTS) {
-        if (step.screen) {
-            renderScreen(step.screen);
-        } else {
-            output.replaceChildren();
-        }
-        await sleep(step.ms);
-    }
+	// 00:07.5 – 00:11.6: Cutaway relay bursts
+	for (const step of CUTAWAY_BURSTS) {
+		if (step.screen) {
+			renderScreen(step.screen);
+		} else {
+			output.replaceChildren();
+		}
+		await sleep(step.ms);
+	}
 
-    // 00:11.7 – 00:12.5: Screen 6 (NORAD)
-    renderScreen(SCREEN_6);
-    await sleep(800);
+	// 00:11.7 – 00:12.5: Screen 6 (NORAD)
+	renderScreen(SCREEN_6);
+	await sleep(800);
 
-    // 00:12.5 – 00:17.2: WOPR blackout (placeholder for WebLLM readiness later)
-    output.replaceChildren();
-    output.classList.remove("transition-screen");
-    await sleep(4500);
+	// 00:12.5 – 00:17.2: WOPR blackout (placeholder for WebLLM readiness later)
+	output.replaceChildren();
+	output.classList.remove("transition-screen");
+	await sleep(4500);
 
-    // 00:18.4 – 00:20.2: Greeting
-    const greetingLine = createLine(output);
-    await fixedRateOutput("GREETINGS PROFESSOR FALKEN.", greetingLine);
+	// 00:18.4 – 00:20.2: Greeting
+	const greetingLine = createLine(output);
+	await typeLine("GREETINGS PROFESSOR FALKEN.", greetingLine);
 
-    // Drop to fresh prompt line ready for interactive chat
-    await sleep(250);
-    form.hidden = false;
+	// Drop to fresh prompt line ready for interactive chat
+	await sleep(250);
+	mode = STATUS.CHAT;
+	form.hidden = false;
+};
+
+const getReply = async (messages) => {
+	sleep(500);
+	return "SHALL WE PLAY A GAME?";
 };
