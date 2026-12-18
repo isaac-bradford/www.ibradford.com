@@ -50,6 +50,17 @@ body {
 
 #terminal p {
     margin: 0;
+    white-space: pre-wrap;
+}
+
+#output.transition-screen * {
+    font-size: 3.1cqi;
+    line-height: 1.15;
+}
+
+#terminal .crt-invert {
+    background-color: var(--text-color);
+    color: var(--bg-color);
 }
 
 #terminal > div {
