@@ -2,6 +2,7 @@ import {
 	CreateWebWorkerMLCEngine,
 	WebWorkerMLCEngine,
 	type ChatCompletionMessageParam,
+	type InitProgressReport,
 } from "@mlc-ai/web-llm";
 
 import { SYSTEM_PROMPT } from "./system-prompt.ts";
@@ -46,6 +47,9 @@ const PASSWORD = "Joshua";
 const INVALID_PASSWORD_MESSAGE = "IDENTIFICATION NOT RECOGNIZED BY SYSTEM";
 const PASSWORD_HINTS = ["NAME", "TITLE OF WEBPAGE", "Joshua"];
 const GREETING = "GREETINGS PROFESSOR FALKEN.";
+const LINK_PROGRESS_PREFIX = "ESTABLISHING LINK TO WOPR";
+const LINK_FAILED_MESSAGE = "UNABLE TO ESTABLISH LINK TO WOPR.";
+const FALLBACK_REPLY = "DATA INSUFFICIENT. SHALL WE PLAY A GAME?";
 const MODEL_ID = "Hermes-3-Llama-3.2-3B-q4f16_1-MLC";
 const MAX_HISTORY_MESSAGES = 16;
 const CHARS_PER_SECOND = 20;
@@ -57,6 +61,9 @@ const RESUME_REGEX =
 // Variables
 let mode: Status = "AUTH";
 let enginePromise: Promise<WebWorkerMLCEngine>;
+let isEngineReady = false;
+let loadPercent = 0;
+let progressLine: HTMLParagraphElement | null = null;
 
 const messages: ChatCompletionMessageParam[] = [];
 
@@ -215,6 +222,7 @@ const logon = async (enginePromise: Promise<WebWorkerMLCEngine>) => {
 	// 00:04.6 – 00:05.3: Screen clears to black
 	output.classList.add("transition-screen");
 	output.replaceChildren();
+	terminal.classList.remove("logon-screen");
 	await sleep(700);
 
 	// 00:05.3 – 00:05.8: Screen 1 + blank flash
@@ -260,10 +268,34 @@ const logon = async (enginePromise: Promise<WebWorkerMLCEngine>) => {
 	renderScreen(SCREEN_6);
 	await sleep(800);
 
-	// 00:12.5 – 00:17.2: WOPR blackout (placeholder for WebLLM readiness later)
+	// 00:12.5 – 00:17.2: WOPR blackout, then live load progress if still initializing
 	output.replaceChildren();
 	output.classList.remove("transition-screen");
-	await Promise.all([sleep(2000), enginePromise]);
+
+	if (!isEngineReady) {
+		const progressBlock = document.createElement("div");
+		progressBlock.className = "message";
+		output.append(progressBlock);
+
+		progressLine = createLine(progressBlock);
+		progressLine.textContent = formatProgressText(loadPercent);
+
+		try {
+			await enginePromise;
+		} catch (error) {
+			progressLine.textContent = LINK_FAILED_MESSAGE;
+			progressLine = null;
+			throw error;
+		}
+
+		progressLine.textContent = formatProgressText(100);
+		await sleep(250);
+		progressLine = null;
+		output.replaceChildren();
+	} else {
+		await enginePromise;
+	}
+	await sleep(2000);
 
 	// 00:18.4 – 00:20.2: Greeting
 	const greeting = document.createElement("div");
@@ -283,11 +315,31 @@ const logon = async (enginePromise: Promise<WebWorkerMLCEngine>) => {
 	form.hidden = false;
 };
 
-const runWorker = () =>
-	CreateWebWorkerMLCEngine(
+const formatProgressText = (percent: number): string =>
+	`${LINK_PROGRESS_PREFIX} (${percent}%)`;
+
+const handleInitProgress = (report: InitProgressReport): void => {
+	const percent = Math.round(Math.min(1, Math.max(0, report.progress)) * 100);
+	loadPercent = Math.max(loadPercent, percent);
+	if (progressLine) {
+		progressLine.textContent = formatProgressText(loadPercent);
+	}
+};
+
+const runWorker = (): Promise<WebWorkerMLCEngine> => {
+	isEngineReady = false;
+	loadPercent = 0;
+
+	return CreateWebWorkerMLCEngine(
 		new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
 		MODEL_ID,
-	);
+		{ initProgressCallback: handleInitProgress },
+	).then((engine) => {
+		isEngineReady = true;
+		loadPercent = 100;
+		return engine;
+	});
+};
 
 const getReply = async (history: readonly ChatCompletionMessageParam[]) => {
 	const engine = await enginePromise;
@@ -312,7 +364,5 @@ const getReply = async (history: readonly ChatCompletionMessageParam[]) => {
 		reply += chunk.choices[0]?.delta.content || "";
 	}
 
-	return (
-		reply.trim().toUpperCase() || "DATA INSUFFICIENT. SHALL WE PLAY A GAME?"
-	);
+	return reply.trim().toUpperCase() || FALLBACK_REPLY;
 };
