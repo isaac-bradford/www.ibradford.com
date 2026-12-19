@@ -1,3 +1,7 @@
+import { CreateWebWorkerMLCEngine } from "@mlc-ai/web-llm";
+
+import { SYSTEM_PROMPT } from "./system-prompt.js";
+
 import {
 	SCREEN_1,
 	SCREEN_2_HEADER,
@@ -28,18 +32,19 @@ const STATUS = Object.freeze({
 const PASSWORD = "Joshua";
 const INVALID_PASSWORD_MESSAGE = "IDENTIFICATION NOT RECOGNIZED BY SYSTEM";
 const PASSWORD_HINTS = ["NAME", "TITLE OF WEBPAGE", "Joshua"];
+const GREETING = "GREETINGS PROFESSOR FALKEN.";
+const MODEL_ID = "Hermes-3-Llama-3.2-3B-q4f16_1-MLC";
+const MAX_HISTORY_MESSAGES = 16;
 const CHARS_PER_SECOND = 20;
 const TEXT_OUTPUT_RATE = 1000 / CHARS_PER_SECOND;
 const PAUSE_TIME = 500;
 
 // Variables
 let mode = STATUS.AUTH;
-let messages = [{ role: "system", content: "" }];
+let enginePromise = null;
+let messages = [{ role: "system", content: SYSTEM_PROMPT }];
 let attemptCount = 0;
 let isLocked = false;
-
-// Timer
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Focus
 body.addEventListener("click", () => promptInput.focus());
@@ -64,6 +69,7 @@ form.addEventListener("submit", async (event) => {
 	if (mode === STATUS.AUTH) {
 		if (promptData === PASSWORD) {
 			mode = STATUS.CONNECTING;
+			enginePromise = runWorker();
 
 			promptInput.readOnly = true;
 			promptLabel.hidden = true;
@@ -71,7 +77,7 @@ form.addEventListener("submit", async (event) => {
 			createLine(output).textContent = `LOGON: ${PASSWORD}`;
 			await sleep(PAUSE_TIME);
 
-			await logon();
+			await logon(enginePromise);
 
 			promptInput.readOnly = false;
 		} else {
@@ -80,9 +86,7 @@ form.addEventListener("submit", async (event) => {
 			await sleep(PAUSE_TIME);
 			form.hidden = false;
 		}
-	}
-
-	if (mode === STATUS.CHAT) {
+	} else if (mode === STATUS.CHAT) {
 		if (promptData !== "" && promptData !== null) {
 			form.hidden = true;
 
@@ -97,7 +101,13 @@ form.addEventListener("submit", async (event) => {
 			receivedMessage.className = "message";
 			output.append(receivedMessage);
 
-			const reply = await getReply(messages);
+			let reply = "SYSTEM ERROR. PLEASE TRY AGAIN.";
+			try {
+				reply = await getReply(messages);
+				messages.push({ role: "assistant", content: reply });
+			} catch (error) {
+				console.error("WebLLM error:", error);
+			}
 			const line = createLine(receivedMessage);
 			await typeLine(reply, line);
 
@@ -109,6 +119,9 @@ form.addEventListener("submit", async (event) => {
 	isLocked = false;
 	promptInput.focus();
 });
+
+// Timer
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const typeLine = async (text, element) => {
 	for (const char of text) {
@@ -172,7 +185,7 @@ const renderScreen = (lines) => {
 };
 
 // Load LLM and screens
-const logon = async () => {
+const logon = async (enginePromise) => {
 	// Finish the ~2.4s post-Enter pause while keeping the caret on the blank line
 	await sleep(1900);
 	form.hidden = true;
@@ -228,11 +241,19 @@ const logon = async () => {
 	// 00:12.5 – 00:17.2: WOPR blackout (placeholder for WebLLM readiness later)
 	output.replaceChildren();
 	output.classList.remove("transition-screen");
-	await sleep(4500);
+	await Promise.all([sleep(2000), enginePromise]);
 
 	// 00:18.4 – 00:20.2: Greeting
-	const greetingLine = createLine(output);
-	await typeLine("GREETINGS PROFESSOR FALKEN.", greetingLine);
+	const greeting = document.createElement("div");
+	greeting.className = "message";
+	output.append(greeting);
+
+	const greetingLine = createLine(greeting);
+	messages.push(
+		{ role: "user", content: `LOGON: ${PASSWORD}` },
+		{ role: "assistant", content: GREETING },
+	);
+	await typeLine(GREETING, greetingLine);
 
 	// Drop to fresh prompt line ready for interactive chat
 	await sleep(250);
@@ -240,7 +261,34 @@ const logon = async () => {
 	form.hidden = false;
 };
 
-const getReply = async (messages) => {
-	sleep(500);
-	return "SHALL WE PLAY A GAME?";
+const runWorker = () =>
+	CreateWebWorkerMLCEngine(
+		new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
+		MODEL_ID,
+	);
+
+const getReply = async (history) => {
+	const engine = await enginePromise;
+	// Always keep the system prompt at index 0 and bound recent turns
+	const contextMessages = [
+		history[0],
+		...history.slice(1).slice(-MAX_HISTORY_MESSAGES),
+	];
+
+	const chunks = await engine.chat.completions.create({
+		messages: contextMessages,
+		temperature: 0.4,
+		top_p: 0.85,
+		max_tokens: 140,
+		frequency_penalty: 0.2,
+		presence_penalty: 0.1,
+		stream: true,
+	});
+
+	let reply = "";
+	for await (const chunk of chunks) {
+		reply += chunk.choices[0]?.delta.content || "";
+	}
+
+	return reply.trim().toUpperCase() || "DATA INSUFFICIENT. SHALL WE PLAY A GAME?";
 };

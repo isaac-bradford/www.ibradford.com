@@ -1,0 +1,29 @@
+{
+	"name": "www.ibradford.com",
+	"version": "1.0.0",
+	"description": "",
+	"type": "module",
+	"scripts": {
+		"dev": "vite",
+		"build": "vite build",
+		"preview": "vite preview"
+	},
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/isaac-bradford/www.ibradford.com.git"
+	},
+	"keywords": [],
+	"author": "",
+	"license": "ISC",
+	"bugs": {
+		"url": "https://github.com/isaac-bradford/www.ibradford.com/issues"
+	},
+	"homepage": "https://github.com/isaac-bradford/www.ibradford.com#readme",
+	"devDependencies": {
+		"vite": "^8.4.4"
+	},
+	"dependencies": {
+		"@mlc-ai/web-llm": "^0.2.89",
+		"typescript": "^7.1.2"
+	}
+}
