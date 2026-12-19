@@ -1,8 +1,14 @@
-import { CreateWebWorkerMLCEngine } from "@mlc-ai/web-llm";
+import {
+	CreateWebWorkerMLCEngine,
+	WebWorkerMLCEngine,
+	type ChatCompletionMessageParam,
+} from "@mlc-ai/web-llm";
 
-import { SYSTEM_PROMPT } from "./system-prompt.js";
+import { SYSTEM_PROMPT } from "./system-prompt.ts";
 
 import {
+	type ScreenLine,
+	type Screen,
 	SCREEN_1,
 	SCREEN_2_HEADER,
 	SCREEN_2_FLASH,
@@ -12,23 +18,30 @@ import {
 	SCREEN_5,
 	SCREEN_6,
 	CUTAWAY_BURSTS,
-} from "./screen-templates.js";
+} from "./screen-templates.ts";
+
+// Types
+type Status = "AUTH" | "CONNECTING" | "CHAT";
+
+// Helpers
+const requireElement = <T extends Element>(selector: string): T => {
+	const element = document.querySelector<T>(selector);
+	if (!element) {
+		throw new Error(`Missing required DOM element: ${selector}`);
+	}
+	return element;
+};
 
 // HTML Elements
 const body = document.body;
-const terminal = document.getElementById("terminal");
-const output = document.getElementById("output");
-const form = document.getElementById("prompt-form");
-const promptLabel = document.getElementById("prompt-label");
-const typedText = document.getElementById("typed-text");
-const promptInput = document.getElementById("prompt-input");
+const terminal = requireElement<HTMLElement>("#terminal");
+const output = requireElement<HTMLDivElement>("#output");
+const form = requireElement<HTMLFormElement>("#prompt-form");
+const promptLabel = requireElement<HTMLLabelElement>("#prompt-label");
+const typedText = requireElement<HTMLSpanElement>("#typed-text");
+const promptInput = requireElement<HTMLInputElement>("#prompt-input");
 
 // Constants
-const STATUS = Object.freeze({
-	AUTH: "AUTH",
-	CONNECTING: "CONNECTING",
-	CHAT: "CHAT",
-});
 const PASSWORD = "Joshua";
 const INVALID_PASSWORD_MESSAGE = "IDENTIFICATION NOT RECOGNIZED BY SYSTEM";
 const PASSWORD_HINTS = ["NAME", "TITLE OF WEBPAGE", "Joshua"];
@@ -42,9 +55,11 @@ const RESUME_REGEX =
 	/(?<![\p{L}\p{N}])(?:isaac(?:['’]?s)?|r[eé]sum[eé]s?|cv|i?bradford)(?![\p{L}\p{N}])/iu;
 
 // Variables
-let mode = STATUS.AUTH;
-let enginePromise = null;
-let messages = [{ role: "system", content: SYSTEM_PROMPT }];
+let mode: Status = "AUTH";
+let enginePromise: Promise<WebWorkerMLCEngine>;
+
+const messages: ChatCompletionMessageParam[] = [];
+
 let attemptCount = 0;
 let isLocked = false;
 
@@ -73,9 +88,9 @@ form.addEventListener("submit", async (event) => {
 		return;
 	}
 
-	if (mode === STATUS.AUTH) {
+	if (mode === "AUTH") {
 		if (promptData === PASSWORD) {
-			mode = STATUS.CONNECTING;
+			mode = "CONNECTING";
 			enginePromise = runWorker();
 
 			promptInput.readOnly = true;
@@ -93,20 +108,20 @@ form.addEventListener("submit", async (event) => {
 			await sleep(PAUSE_TIME);
 			form.hidden = false;
 		}
-	} else if (mode === STATUS.CHAT) {
+	} else if (mode === "CHAT") {
 		if (promptData !== "" && promptData !== null) {
 			form.hidden = true;
 
-			const sentMessage = document.createElement("div");
-			sentMessage.className = "message";
-			output.append(sentMessage);
+			const userMessageDiv = document.createElement("div");
+			userMessageDiv.className = "message";
+			output.append(userMessageDiv);
 
 			messages.push({ role: "user", content: promptData });
-			createLine(sentMessage).textContent = promptData;
+			createLine(userMessageDiv).textContent = promptData;
 
-			const receivedMessage = document.createElement("div");
-			receivedMessage.className = "message";
-			output.append(receivedMessage);
+			const assistantMessageDiv = document.createElement("div");
+			assistantMessageDiv.className = "message";
+			output.append(assistantMessageDiv);
 
 			let reply = "SYSTEM ERROR. PLEASE TRY AGAIN.";
 			try {
@@ -115,7 +130,7 @@ form.addEventListener("submit", async (event) => {
 			} catch (error) {
 				console.error("WebLLM error:", error);
 			}
-			const line = createLine(receivedMessage);
+			const line = createLine(assistantMessageDiv);
 			await typeLine(reply, line);
 
 			form.hidden = false;
@@ -128,9 +143,9 @@ form.addEventListener("submit", async (event) => {
 });
 
 // Timer
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const typeLine = async (text, element) => {
+const typeLine = async (text: string, element: HTMLElement) => {
 	for (const char of text) {
 		element.textContent += char;
 		terminal.scrollTop = terminal.scrollHeight;
@@ -139,14 +154,14 @@ const typeLine = async (text, element) => {
 };
 
 // Create new paragraph and append it to element
-const createLine = (element) => {
+const createLine = (element: HTMLElement) => {
 	const p = document.createElement("p");
 	element.append(p);
 	return p;
 };
 
 // Authentication and output
-const addLogonAttempt = async (promptInput) => {
+const addLogonAttempt = async (promptInput: string) => {
 	const hintIndex = Math.min(attemptCount++, PASSWORD_HINTS.length - 1);
 	const hint = PASSWORD_HINTS[hintIndex];
 
@@ -165,7 +180,7 @@ const addLogonAttempt = async (promptInput) => {
 };
 
 // Render a single screen line
-const buildLine = (line) => {
+const buildLine = (line: ScreenLine) => {
 	const p = document.createElement("p");
 
 	if (line.length === 0 || (line.length === 1 && line[0] === "")) {
@@ -187,12 +202,12 @@ const buildLine = (line) => {
 	return p;
 };
 
-const renderScreen = (lines) => {
+const renderScreen = (lines: Screen) => {
 	output.replaceChildren(...lines.map(buildLine));
 };
 
 // Load LLM and screens
-const logon = async (enginePromise) => {
+const logon = async (enginePromise: Promise<WebWorkerMLCEngine>) => {
 	// Finish the ~2.4s post-Enter pause while keeping the caret on the blank line
 	await sleep(1900);
 	form.hidden = true;
@@ -264,7 +279,7 @@ const logon = async (enginePromise) => {
 
 	// Drop to fresh prompt line ready for interactive chat
 	await sleep(250);
-	mode = STATUS.CHAT;
+	mode = "CHAT";
 	form.hidden = false;
 };
 
@@ -274,12 +289,12 @@ const runWorker = () =>
 		MODEL_ID,
 	);
 
-const getReply = async (history) => {
+const getReply = async (history: readonly ChatCompletionMessageParam[]) => {
 	const engine = await enginePromise;
-	// Always keep the system prompt at index 0 and bound recent turns
-	const contextMessages = [
-		history[0],
-		...history.slice(1).slice(-MAX_HISTORY_MESSAGES),
+	// Always prepend the system prompt and bound recent turns
+	const contextMessages: ChatCompletionMessageParam[] = [
+		{ role: "system", content: SYSTEM_PROMPT },
+		...history.slice(-MAX_HISTORY_MESSAGES),
 	];
 
 	const chunks = await engine.chat.completions.create({

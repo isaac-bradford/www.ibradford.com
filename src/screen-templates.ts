@@ -1,4 +1,12 @@
-const inv = (text) => ({ text, invert: true });
+type InvertedSegment = {
+	text: string;
+	invert: true;
+};
+type Segment = string | InvertedSegment;
+export type ScreenLine = Array<Segment>;
+export type Screen = Array<ScreenLine>;
+
+const inv = (text: string): InvertedSegment => ({ text, invert: true });
 
 export const SCREEN_1 = [
 	["#45   11456         11089         11893         11972      11315"],
@@ -114,4 +122,3 @@ export const CUTAWAY_BURSTS = [
 	{ screen: SCREEN_4, ms: 450 },
 	{ screen: null, ms: 150 },
 ];
-
