@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Isaac Bradford's Resume</title>
+		<style>
+			html,
+			body {
+				margin: 0;
+				height: 100%;
+				background: #141414;
+				color: #e5e5e5;
+				font-family: system-ui, sans-serif;
+			}
+
+			object {
+				display: block;
+				width: 100%;
+				height: 100dvh;
+				border: 0;
+			}
+
+			.fallback {
+				display: grid;
+				place-items: center;
+				height: 100dvh;
+				text-align: center;
+				padding: 1rem;
+				box-sizing: border-box;
+			}
+
+			.fallback a {
+				color: #8cc4ff;
+			}
+		</style>
+	</head>
+	<body>
+		<object data="/resume.pdf" type="application/pdf">
+			<div class="fallback">
+				<p>
+					Unable to display PDF inline.
+					<a href="/resume.pdf">Open resume.pdf</a>
+				</p>
+			</div>
+		</object>
+	</body>
+</html>

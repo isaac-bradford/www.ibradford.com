@@ -20,6 +20,7 @@
 	},
 	"homepage": "https://github.com/isaac-bradford/www.ibradford.com#readme",
 	"devDependencies": {
+		"@types/node": "^26.6.12",
 		"vite": "^8.4.4"
 	},
 	"dependencies": {

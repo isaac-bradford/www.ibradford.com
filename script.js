@@ -38,6 +38,8 @@ const MAX_HISTORY_MESSAGES = 16;
 const CHARS_PER_SECOND = 20;
 const TEXT_OUTPUT_RATE = 1000 / CHARS_PER_SECOND;
 const PAUSE_TIME = 500;
+const RESUME_REGEX =
+	/(?<![\p{L}\p{N}])(?:isaac(?:['’]?s)?|r[eé]sum[eé]s?|cv|i?bradford)(?![\p{L}\p{N}])/iu;
 
 // Variables
 let mode = STATUS.AUTH;
@@ -65,6 +67,11 @@ form.addEventListener("submit", async (event) => {
 	isLocked = true;
 	form.reset();
 	typedText.textContent = "";
+
+	if (RESUME_REGEX.test(promptData)) {
+		window.location.href = "/resume";
+		return;
+	}
 
 	if (mode === STATUS.AUTH) {
 		if (promptData === PASSWORD) {
@@ -290,5 +297,7 @@ const getReply = async (history) => {
 		reply += chunk.choices[0]?.delta.content || "";
 	}
 
-	return reply.trim().toUpperCase() || "DATA INSUFFICIENT. SHALL WE PLAY A GAME?";
+	return (
+		reply.trim().toUpperCase() || "DATA INSUFFICIENT. SHALL WE PLAY A GAME?"
+	);
 };
