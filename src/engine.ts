@@ -67,6 +67,7 @@ export const waitForEngine = async (
 /* ==================== Chat Completion ==================== */
 export const getReply = async (
 	history: readonly ChatCompletionMessageParam[],
+	onChunk: (chunk: string) => void,
 ): Promise<string> => {
 	if (!enginePromise) {
 		throw new Error(ENGINE_NOT_STARTED_ERROR);
@@ -79,16 +80,33 @@ export const getReply = async (
 		...history.slice(-MAX_HISTORY_MESSAGES),
 	];
 
-	const completion = await engine.chat.completions.create({
+	const stream = await engine.chat.completions.create({
 		messages: contextMessages,
 		temperature: 0.4,
 		top_p: 0.85,
 		max_tokens: 140,
 		frequency_penalty: 0.2,
 		presence_penalty: 0.1,
-		stream: false,
+		stream: true,
 	});
 
-	const reply = completion.choices[0]?.message.content ?? "";
-	return reply.trim().toUpperCase() || FALLBACK_REPLY;
+	let reply = "";
+	for await (const chunk of stream) {
+		const raw = chunk.choices[0]?.delta.content ?? "";
+		if (!raw) continue;
+
+		// Strip leading whitespace before the first visible character
+		const text = (reply ? raw : raw.trimStart()).toUpperCase();
+		if (!text) continue;
+
+		reply += text;
+		onChunk(text);
+	}
+
+	reply = reply.trimEnd();
+	if (!reply) {
+		onChunk(FALLBACK_REPLY);
+		return FALLBACK_REPLY;
+	}
+	return reply;
 };

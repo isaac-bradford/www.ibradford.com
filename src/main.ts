@@ -56,6 +56,7 @@ const output = requireElement<HTMLDivElement>("#output");
 const form = requireElement<HTMLFormElement>("#prompt-form");
 const promptLabel = requireElement<HTMLLabelElement>("#prompt-label");
 const typedText = requireElement<HTMLSpanElement>("#typed-text");
+const blockCaret = requireElement<HTMLSpanElement>(".block-caret");
 const promptInput = requireElement<HTMLInputElement>("#prompt-input");
 
 /* ==================== State ==================== */
@@ -63,6 +64,54 @@ let mode: Status = "AUTH";
 let attemptCount = 0;
 let isLocked = false;
 const messages: ChatCompletionMessageParam[] = [];
+
+/* ==================== Character Sound ==================== */
+const audioCtx = new AudioContext();
+let charBuffer: AudioBuffer | null = null;
+let activeVoice: { source: AudioBufferSourceNode; gain: GainNode } | null =
+	null;
+
+fetch("/audio/char.wav")
+	.then((res) => res.arrayBuffer())
+	.then((data) => audioCtx.decodeAudioData(data))
+	.then((buffer) => {
+		charBuffer = buffer;
+	})
+	.catch(() => {});
+
+const playCharSound = (): void => {
+	if (!charBuffer) return;
+	if (audioCtx.state === "suspended") void audioCtx.resume();
+
+	const now = audioCtx.currentTime;
+	if (activeVoice) {
+		const { gain } = activeVoice.gain;
+		gain.cancelScheduledValues(now);
+		gain.setValueAtTime(gain.value, now);
+		gain.setTargetAtTime(0, now, 0.0015);
+		try {
+			activeVoice.source.stop(now + 0.015);
+		} catch {
+			// Ignore if source already stopped
+		}
+	}
+
+	const source = audioCtx.createBufferSource();
+	const gain = audioCtx.createGain();
+	source.buffer = charBuffer;
+	gain.gain.setValueAtTime(0, now);
+	gain.gain.linearRampToValueAtTime(1, now + 0.002);
+	source.connect(gain).connect(audioCtx.destination);
+	source.start(now);
+
+	const voice = { source, gain };
+	activeVoice = voice;
+	source.onended = () => {
+		if (activeVoice === voice) activeVoice = null;
+		source.disconnect();
+		gain.disconnect();
+	};
+};
 
 /* ==================== Terminal DOM & Typing Helpers ==================== */
 const sleep = (ms: number): Promise<void> =>
@@ -85,6 +134,7 @@ const typeLine = async (text: string, element: HTMLElement): Promise<void> => {
 	for (const char of text) {
 		element.textContent += char;
 		terminal.scrollTop = terminal.scrollHeight;
+		playCharSound();
 		await sleep(TEXT_OUTPUT_RATE);
 	}
 };
@@ -173,6 +223,8 @@ const buildLine = (line: ScreenLine): HTMLParagraphElement => {
 			p.append(span);
 		}
 	}
+
+	playCharSound();
 
 	return p;
 };
@@ -322,16 +374,25 @@ const handleChatSubmit = async (promptData: string): Promise<void> => {
 		createLine(userMessage).textContent = promptData;
 
 		const assistantMessage = createMessage();
-		let reply = SYSTEM_ERROR_MESSAGE;
+		const line = createLine(assistantMessage);
+		let typing = Promise.resolve();
+		let hasOutput = false;
+		const enqueueChunk = (chunk: string): void => {
+			hasOutput = true;
+			typing = typing.then(() => typeLine(chunk, line));
+		};
+
 		try {
-			reply = await getReply(messages);
+			const reply = await getReply(messages, enqueueChunk);
 			messages.push({ role: "assistant", content: reply });
 		} catch (error) {
 			console.error("WebLLM error:", error);
+			enqueueChunk(
+				hasOutput ? `\n${SYSTEM_ERROR_MESSAGE}` : SYSTEM_ERROR_MESSAGE,
+			);
 		}
 
-		const line = createLine(assistantMessage);
-		await typeLine(reply, line);
+		await typing;
 	} finally {
 		form.hidden = false;
 	}
@@ -344,8 +405,20 @@ body.addEventListener("click", (event) => {
 });
 
 // Visible input - real input element is hidden for easier caret alignment
-promptInput.addEventListener("input", () => {
-	typedText.textContent = promptInput.value;
+const syncCaret = (): void => {
+	const value = promptInput.value;
+	const pos = promptInput.selectionStart ?? value.length;
+	blockCaret.textContent = value.slice(pos, pos + 1);
+	typedText.replaceChildren(
+		value.slice(0, pos),
+		blockCaret,
+		value.slice(pos + 1),
+	);
+};
+
+promptInput.addEventListener("input", syncCaret);
+document.addEventListener("selectionchange", () => {
+	if (document.activeElement === promptInput) syncCaret();
 });
 
 form.addEventListener("submit", async (event) => {
@@ -357,7 +430,7 @@ form.addEventListener("submit", async (event) => {
 
 	isLocked = true;
 	form.reset();
-	typedText.textContent = "";
+	syncCaret();
 
 	try {
 		if (RESUME_REGEX.test(promptData)) {

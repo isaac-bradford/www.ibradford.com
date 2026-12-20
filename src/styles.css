@@ -9,10 +9,16 @@
 @keyframes blink {
 	0%,
 	100% {
-		opacity: 1;
+		background-color: var(--text-color);
+		color: var(--bg-color);
+		text-shadow: none;
+		box-shadow: 0 0 8px color-mix(in srgb, var(--text-color) 55%, transparent);
 	}
 	50% {
-		opacity: 0;
+		background-color: transparent;
+		color: var(--text-color);
+		text-shadow: var(--text-glow);
+		box-shadow: none;
 	}
 }
 
@@ -115,6 +121,9 @@ body::after {
 }
 
 #terminal {
+	--text-glow:
+		0 0 2px color-mix(in srgb, var(--text-color) 70%, transparent),
+		0 0 10px color-mix(in srgb, var(--text-color) 28%, transparent);
 	container-type: inline-size;
 	width: 100%;
 	height: 100dvh;
@@ -136,9 +145,7 @@ body::after {
 	font-family: "Glass TTY VT220", "VT323", "Courier New", monospace;
 	font-size: clamp(14px, 2.05cqi, 48px);
 	line-height: 1.2;
-	text-shadow:
-		0 0 2px color-mix(in srgb, var(--text-color) 70%, transparent),
-		0 0 10px color-mix(in srgb, var(--text-color) 28%, transparent);
+	text-shadow: var(--text-glow);
 }
 
 #terminal ::selection {
@@ -220,18 +227,25 @@ body::after {
 	pointer-events: none;
 }
 
-.block-caret {
-	display: inline-block;
-	width: 0.6em;
-	height: 1em;
+#terminal .block-caret {
 	background-color: var(--text-color);
-	vertical-align: text-bottom;
+	color: var(--bg-color);
+	text-shadow: none;
 	box-shadow: 0 0 8px color-mix(in srgb, var(--text-color) 55%, transparent);
 	animation: blink 1s step-end infinite;
 }
 
-#prompt-form:not(:focus-within) .block-caret {
+#terminal .block-caret:empty {
+	display: inline-block;
+	width: 0.6em;
+	height: 1em;
+	vertical-align: text-bottom;
+}
+
+#terminal #prompt-form:not(:focus-within) .block-caret {
 	background-color: transparent;
+	color: var(--text-color);
+	text-shadow: var(--text-glow);
 	box-shadow: none;
 	animation: none;
 }
