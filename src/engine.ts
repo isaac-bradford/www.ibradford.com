@@ -84,7 +84,7 @@ export const getReply = async (
 		messages: contextMessages,
 		temperature: 0.4,
 		top_p: 0.85,
-		max_tokens: 140,
+		max_tokens: 220,
 		frequency_penalty: 0.2,
 		presence_penalty: 0.1,
 		stream: true,
