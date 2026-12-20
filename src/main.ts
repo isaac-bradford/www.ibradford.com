@@ -40,14 +40,25 @@ const GREETING = "GREETINGS PROFESSOR FALKEN.";
 const LINK_PROGRESS_PREFIX = "ESTABLISHING LINK TO WOPR";
 const LINK_FAILED_MESSAGE = "UNABLE TO ESTABLISH LINK TO WOPR.";
 const SYSTEM_ERROR_MESSAGE = "SYSTEM ERROR. PLEASE TRY AGAIN.";
+const WEBGPU_NOTICE =
+	"NOTICE: WEBGPU NOT DETECTED. INTERACTIVE CHAT WILL NOT FUNCTION.";
+const MOBILE_NOTICE =
+	"NOTICE: THE WOPR TERMINAL IS BEST EXPERIENCED ON A DESKTOP DISPLAY.";
 const RESUME_PATH = "/resume";
-const WEBGPU_TEST_URL = "https://webgpureport.org/";
-const MOBILE_QUERY = "(max-width: 768px), (pointer: coarse)";
+const GITHUB_REPO_URL = "https://github.com/isaac-bradford/www.ibradford.com";
+const ENABLE_WEBGPU_BASE_URL = "https://enablegpu.com/";
+const MOBILE_QUERY =
+	"(max-width: 768px), (pointer: coarse) and (not (any-pointer: fine))";
 const CHARS_PER_SECOND = 20;
 const TEXT_OUTPUT_RATE = 1000 / CHARS_PER_SECOND;
 const PAUSE_TIME = 500;
-const RESUME_REGEX =
-	/(?<![\p{L}\p{N}])(?:isaac(?:['’]?s)?|r[eé]sum[eé]s?|cv|i?bradford)(?![\p{L}\p{N}])/iu;
+const RESUME_REGEX = /(?<![\p{L}\p{N}])r[eé]sum[eé]s?(?![\p{L}\p{N}])/iu;
+const GITHUB_REGEX =
+	/(?<![\p{L}\p{N}])(?:git(?:\s*hub)?|source[\s-]*code|repo(?:sitory)?)(?![\p{L}\p{N}])/iu;
+const PROMPT_REDIRECTS = [
+	{ regex: RESUME_REGEX, url: RESUME_PATH },
+	{ regex: GITHUB_REGEX, url: GITHUB_REPO_URL },
+] as const;
 
 /* ==================== HTML Elements ==================== */
 const body = document.body;
@@ -82,34 +93,46 @@ fetch("/audio/char.wav")
 	})
 	.catch(() => {});
 
+const AUDIO_LOOKAHEAD_SECONDS = 0.015;
+const FADE_IN_SECONDS = 0.004;
+const FADE_OUT_SECONDS = 0.008;
+const VOICE_GAP_SECONDS = 0.002;
+const STOP_MARGIN_SECONDS = 0.025;
+
 const playCharSound = (): void => {
 	if (!charBuffer) return;
 	if (audioCtx.state === "suspended") void audioCtx.resume();
 
-	const now = audioCtx.currentTime;
+	const t = audioCtx.currentTime + AUDIO_LOOKAHEAD_SECONDS;
+	let startAt = t;
+
 	if (activeVoice) {
-		if (now <= activeVoice.startedAt) return;
-		const currentGain = Math.min(1, (now - activeVoice.startedAt) / 0.002);
+		if (t <= activeVoice.startedAt) return;
+		const currentGain = Math.min(
+			1,
+			(t - activeVoice.startedAt) / FADE_IN_SECONDS,
+		);
 		const { gain } = activeVoice.gain;
-		gain.cancelScheduledValues(now);
-		gain.setValueAtTime(currentGain, now);
-		gain.linearRampToValueAtTime(0, now + 0.008);
+		gain.cancelScheduledValues(t);
+		gain.setValueAtTime(currentGain, t);
+		gain.linearRampToValueAtTime(0, t + FADE_OUT_SECONDS);
 		try {
-			activeVoice.source.stop(now + 0.009);
+			activeVoice.source.stop(t + FADE_OUT_SECONDS + STOP_MARGIN_SECONDS);
 		} catch {
 			// Ignore if source already stopped
 		}
+		startAt = t + FADE_OUT_SECONDS + VOICE_GAP_SECONDS;
 	}
 
 	const source = audioCtx.createBufferSource();
 	const gain = audioCtx.createGain();
 	source.buffer = charBuffer;
-	gain.gain.setValueAtTime(0, now);
-	gain.gain.linearRampToValueAtTime(1, now + 0.002);
+	gain.gain.setValueAtTime(0, startAt);
+	gain.gain.linearRampToValueAtTime(1, startAt + FADE_IN_SECONDS);
 	source.connect(gain).connect(audioCtx.destination);
-	source.start(now);
+	source.start(startAt);
 
-	const voice = { source, gain, startedAt: now };
+	const voice = { source, gain, startedAt: startAt };
 	activeVoice = voice;
 	source.onended = () => {
 		if (activeVoice === voice) activeVoice = null;
@@ -147,24 +170,71 @@ const typeLine = async (text: string, element: HTMLElement): Promise<void> => {
 const formatProgressText = (percent: number): string =>
 	`${LINK_PROGRESS_PREFIX} (${percent}%)`;
 
-const appendTerminalActions = (container: HTMLElement): void => {
+const getEnableWebGpuGuide = (): string | null => {
+	const ua = navigator.userAgent;
+	if (
+		/iPhone|iPad|iPod/.test(ua) ||
+		(/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)
+	) {
+		return "ios";
+	}
+	if (/Android/.test(ua) && !/Firefox/.test(ua)) {
+		return "android";
+	}
+	if (/Firefox/.test(ua)) {
+		return "firefox";
+	}
+	if (/Edg\//.test(ua)) {
+		return "edge";
+	}
+	if (/OPR\//.test(ua)) {
+		return "opera";
+	}
+	if ("brave" in navigator && Boolean(navigator.brave)) {
+		return "brave";
+	}
+	if (/Linux/.test(ua) && !/Android/.test(ua)) {
+		return "linux";
+	}
+	if (/Chrome/.test(ua)) {
+		return "chrome";
+	}
+	if (/Safari/.test(ua)) {
+		return "safari";
+	}
+	return null;
+};
+
+const getEnableWebGpuUrl = (): string => {
+	const guide = getEnableWebGpuGuide();
+	return guide
+		? `${ENABLE_WEBGPU_BASE_URL}guides/${guide}/`
+		: ENABLE_WEBGPU_BASE_URL;
+};
+
+const appendTerminalActions = (
+	container: HTMLElement,
+	includeWebGpuGuide = !hasWebGPU(),
+): void => {
 	const actions = document.createElement("div");
 	actions.className = "terminal-actions";
 
 	const links = [
-		{ label: "VIEW RESUME", href: RESUME_PATH, external: false },
-		{ label: "TEST WEBGPU", href: WEBGPU_TEST_URL, external: true },
+		{ label: "VIEW GITHUB", href: GITHUB_REPO_URL },
+		{ label: "VIEW RESUME", href: RESUME_PATH },
+		...(includeWebGpuGuide
+			? [{ label: "HOW TO ENABLE WEBGPU", href: getEnableWebGpuUrl() }]
+			: []),
 	];
 
-	for (const { label, href, external } of links) {
+	for (const { label, href } of links) {
 		const link = document.createElement("a");
 		link.className = "terminal-action";
 		link.href = href;
 		link.textContent = label;
-		if (external) {
-			link.target = "_blank";
-			link.rel = "noopener noreferrer";
-		}
+		link.target = "_blank";
+		link.rel = "noopener noreferrer";
+
 		actions.append(link);
 	}
 
@@ -181,17 +251,12 @@ const showCompatibilityNotice = (): void => {
 	if (!mobile && webgpu) return;
 
 	const notice = createMessage();
-	let headline = "";
-	if (!webgpu) {
-		headline += "NOTICE: WEBGPU NOT DETECTED IN THIS BROWSER.\n";
-	}
-	if (mobile) {
-		headline +=
-			"NOTICE: THE WOPR TERMINAL IS BEST EXPERIENCED ON A DESKTOP DISPLAY.";
-	}
+	const notices: string[] = [];
+	if (!webgpu) notices.push(WEBGPU_NOTICE);
+	if (mobile) notices.push(MOBILE_NOTICE);
 
-	createLine(notice).textContent = headline;
-	appendTerminalActions(notice);
+	createLine(notice).textContent = notices.join("\n");
+	appendTerminalActions(notice, !webgpu);
 };
 
 /* ==================== Authentication Output ==================== */
@@ -452,8 +517,11 @@ form.addEventListener("submit", async (event) => {
 	syncCaret();
 
 	try {
-		if (RESUME_REGEX.test(promptData)) {
-			window.location.href = RESUME_PATH;
+		const redirect = PROMPT_REDIRECTS.find(({ regex }) =>
+			regex.test(promptData),
+		);
+		if (redirect) {
+			window.open(redirect.url, "_blank", "noopener,noreferrer");
 			return;
 		}
 
