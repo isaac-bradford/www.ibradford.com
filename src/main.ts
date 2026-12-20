@@ -68,8 +68,11 @@ const messages: ChatCompletionMessageParam[] = [];
 /* ==================== Character Sound ==================== */
 const audioCtx = new AudioContext();
 let charBuffer: AudioBuffer | null = null;
-let activeVoice: { source: AudioBufferSourceNode; gain: GainNode } | null =
-	null;
+let activeVoice: {
+	source: AudioBufferSourceNode;
+	gain: GainNode;
+	startedAt: number;
+} | null = null;
 
 fetch("/audio/char.wav")
 	.then((res) => res.arrayBuffer())
@@ -85,12 +88,14 @@ const playCharSound = (): void => {
 
 	const now = audioCtx.currentTime;
 	if (activeVoice) {
+		if (now <= activeVoice.startedAt) return;
+		const currentGain = Math.min(1, (now - activeVoice.startedAt) / 0.002);
 		const { gain } = activeVoice.gain;
 		gain.cancelScheduledValues(now);
-		gain.setValueAtTime(gain.value, now);
-		gain.setTargetAtTime(0, now, 0.0015);
+		gain.setValueAtTime(currentGain, now);
+		gain.linearRampToValueAtTime(0, now + 0.008);
 		try {
-			activeVoice.source.stop(now + 0.015);
+			activeVoice.source.stop(now + 0.009);
 		} catch {
 			// Ignore if source already stopped
 		}
@@ -104,7 +109,7 @@ const playCharSound = (): void => {
 	source.connect(gain).connect(audioCtx.destination);
 	source.start(now);
 
-	const voice = { source, gain };
+	const voice = { source, gain, startedAt: now };
 	activeVoice = voice;
 	source.onended = () => {
 		if (activeVoice === voice) activeVoice = null;
@@ -224,13 +229,12 @@ const buildLine = (line: ScreenLine): HTMLParagraphElement => {
 		}
 	}
 
-	playCharSound();
-
 	return p;
 };
 
 const renderScreen = (lines: Screen): void => {
 	output.replaceChildren(...lines.map(buildLine));
+	playCharSound();
 };
 
 const runLogonSequence = async (): Promise<void> => {
@@ -257,6 +261,7 @@ const runLogonSequence = async (): Promise<void> => {
 	renderScreen(SCREEN_2_HEADER);
 	for (const line of SCREEN_2_BODY) {
 		output.append(buildLine(line));
+		playCharSound();
 		await sleep(50);
 	}
 	await sleep(90);
@@ -295,10 +300,24 @@ const runLogonSequence = async (): Promise<void> => {
 		const progressBlock = createMessage();
 		const progressLine = createLine(progressBlock);
 
-		try {
-			await waitForEngine((percent) => {
+		let latestPercent = 0;
+		let hasTypedInitial = false;
+
+		const engineWait = waitForEngine((percent) => {
+			latestPercent = percent;
+			if (hasTypedInitial) {
 				progressLine.textContent = formatProgressText(percent);
-			});
+			}
+		});
+		// Prevent unhandled rejection if initialization fails while typeLine is running
+		engineWait.catch(() => {});
+
+		await typeLine(formatProgressText(latestPercent), progressLine);
+		hasTypedInitial = true;
+		progressLine.textContent = formatProgressText(latestPercent);
+
+		try {
+			await engineWait;
 		} catch (error) {
 			progressLine.textContent = LINK_FAILED_MESSAGE;
 			throw error;
