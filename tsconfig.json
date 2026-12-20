@@ -1,0 +1,30 @@
+{
+	"compilerOptions": {
+		// Build & Module Resolution
+		"target": "ES2023",
+		"module": "ESNext",
+		"moduleResolution": "bundler",
+		"allowImportingTsExtensions": true,
+		"moduleDetection": "force",
+		"noEmit": true,
+
+		// Environments
+		"lib": ["ES2023", "DOM", "DOM.Iterable"],
+		"types": ["vite/client", "node"],
+
+		"allowJs": true,
+
+		// Type Checking & Strictness
+		"strict": true,
+		"noUncheckedIndexedAccess": true,
+		"exactOptionalPropertyTypes": true,
+		"noUnusedLocals": true,
+		"noUnusedParameters": true,
+		"noFallthroughCasesInSwitch": true,
+		"verbatimModuleSyntax": true,
+		"isolatedModules": true,
+		"noUncheckedSideEffectImports": true,
+		"skipLibCheck": true
+	},
+	"include": ["src", "vite.config.ts", "cloudflare.config.ts"]
+}

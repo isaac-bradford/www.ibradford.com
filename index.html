@@ -1,14 +1,36 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Joshua</title>
+		<link rel="stylesheet" href="src/styles.css" />
+		<script type="module" src="src/main.ts"></script>
+	</head>
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Isaac Bradford</title>
-</head>
+	<body>
+		<main id="terminal" class="logon-screen">
+			<div id="output">
+				<!-- dynamic -->
+			</div>
 
-<body>
-    Hello there.
-</body>
-
+			<div id="input">
+				<form id="prompt-form">
+					<label id="prompt-label" for="prompt-input">LOGON:</label>
+					<span id="typed-text"
+						><span class="block-caret" aria-hidden="true"></span
+					></span>
+					<input
+						id="prompt-input"
+						name="prompt-input"
+						type="text"
+						autocomplete="off"
+						spellcheck="false"
+						aria-label="Terminal input"
+						autofocus
+					/>
+				</form>
+			</div>
+		</main>
+	</body>
 </html>
