@@ -59,6 +59,10 @@ const PROMPT_REDIRECTS = [
 	{ regex: RESUME_REGEX, url: RESUME_PATH },
 	{ regex: GITHUB_REGEX, url: GITHUB_REPO_URL },
 ] as const;
+const GAMES_LIST_REGEX =
+	/\b(?:(?:list(?:ed|ing)?|show|tell|give|what|which|available|your(?:\s+(?:other|available))?)\b.*\bgames|games?\s+list)\b/i;
+const GAMES_LIST_TEXT =
+	"FALKEN'S MAZE, BLACK JACK, GIN RUMMY, HEARTS, BRIDGE, CHECKERS, CHESS, POKER, FIGHTER COMBAT, GUERRILLA ENGAGEMENT, DESERT WARFARE, AIR-TO-GROUND ACTIONS, THEATERWIDE TACTICAL WARFARE, THEATERWIDE BIOTOXIC AND CHEMICAL WARFARE, GITHUB SOURCE CODE, ISAAC'S RESUME, AND GLOBAL THERMONUCLEAR WAR. WHICH SHALL WE PLAY?";
 
 /* ==================== HTML Elements ==================== */
 const body = document.body;
@@ -459,6 +463,13 @@ const handleChatSubmit = async (promptData: string): Promise<void> => {
 
 		const assistantMessage = createMessage();
 		const line = createLine(assistantMessage);
+
+		if (GAMES_LIST_REGEX.test(promptData)) {
+			messages.push({ role: "assistant", content: GAMES_LIST_TEXT });
+			await typeLine(GAMES_LIST_TEXT, line);
+			return;
+		}
+
 		let typing = Promise.resolve();
 		let hasOutput = false;
 		const enqueueChunk = (chunk: string): void => {
