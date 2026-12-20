@@ -16,6 +16,37 @@
 	}
 }
 
+@keyframes crt-power-on {
+	0% {
+		clip-path: inset(49.6% 32% 49.6% 32%);
+		filter: brightness(2.6);
+	}
+	40% {
+		clip-path: inset(49.6% 0% 49.6% 0%);
+		filter: brightness(2);
+	}
+	100% {
+		clip-path: inset(0% 0% 0% 0%);
+		filter: brightness(1);
+	}
+}
+
+@keyframes crt-flicker {
+	0%,
+	100% {
+		opacity: 0.98;
+	}
+	25% {
+		opacity: 0.94;
+	}
+	50% {
+		opacity: 1;
+	}
+	75% {
+		opacity: 0.95;
+	}
+}
+
 @property --bg-color {
 	syntax: "<color>";
 	inherits: false;
@@ -33,6 +64,54 @@ body {
 	margin: 0;
 	min-height: 100dvh;
 	background-color: var(--bg-color);
+	overflow: hidden;
+}
+
+/* Horizontal raster scanlines + subtle monochrome phosphor pitch */
+body::before {
+	content: "";
+	position: fixed;
+	inset: 0;
+	pointer-events: none;
+	z-index: 10;
+	background-image:
+		repeating-linear-gradient(
+			to bottom,
+			transparent 0 2px,
+			rgba(0, 0, 0, 0.3) 2px 4px
+		),
+		repeating-linear-gradient(
+			to right,
+			rgba(140, 196, 255, 0.025) 0 1px,
+			transparent 1px 3px
+		);
+	animation: crt-flicker 0.16s infinite;
+}
+
+/* Curved CRT tube bezel corners, glass sheen, and edge vignette */
+body::after {
+	content: "";
+	position: fixed;
+	inset: 0;
+	pointer-events: none;
+	z-index: 11;
+	border-radius: clamp(10px, 1.8vw, 26px);
+	background:
+		radial-gradient(
+			ellipse at 24% 12%,
+			rgba(190, 225, 255, 0.045) 0%,
+			transparent 42%
+		),
+		radial-gradient(
+			ellipse at center,
+			transparent 58%,
+			rgba(0, 0, 0, 0.34) 82%,
+			rgba(0, 0, 0, 0.84) 100%
+		);
+	box-shadow:
+		0 0 0 2rem #020305,
+		inset 0 0 54px rgba(0, 0, 0, 0.85),
+		inset 0 0 3px rgba(140, 196, 255, 0.09);
 }
 
 #terminal {
@@ -44,6 +123,12 @@ body {
 	overflow-y: auto;
 	scrollbar-width: none;
 	position: relative;
+	background: radial-gradient(
+		ellipse at 50% 45%,
+		color-mix(in srgb, var(--text-color) 6%, var(--bg-color)) 0%,
+		var(--bg-color) 74%
+	);
+	animation: crt-power-on 420ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 #terminal * {
@@ -51,6 +136,15 @@ body {
 	font-family: "Glass TTY VT220", "VT323", "Courier New", monospace;
 	font-size: clamp(14px, 2.05cqi, 48px);
 	line-height: 1.2;
+	text-shadow:
+		0 0 2px color-mix(in srgb, var(--text-color) 70%, transparent),
+		0 0 10px color-mix(in srgb, var(--text-color) 28%, transparent);
+}
+
+#terminal ::selection {
+	background-color: var(--text-color);
+	color: var(--bg-color);
+	text-shadow: none;
 }
 
 #terminal p {
@@ -70,6 +164,8 @@ body {
 #terminal .crt-invert {
 	background-color: var(--text-color);
 	color: var(--bg-color);
+	text-shadow: none;
+	box-shadow: 0 0 8px color-mix(in srgb, var(--text-color) 45%, transparent);
 }
 
 #terminal .terminal-actions {
@@ -86,12 +182,17 @@ body {
 	text-decoration: none;
 	background: transparent;
 	cursor: pointer;
+	box-shadow:
+		0 0 6px color-mix(in srgb, var(--text-color) 35%, transparent),
+		inset 0 0 6px color-mix(in srgb, var(--text-color) 20%, transparent);
 }
 
 #terminal .terminal-action:hover,
 #terminal .terminal-action:focus-visible {
 	background-color: var(--text-color);
 	color: var(--bg-color);
+	text-shadow: none;
+	box-shadow: 0 0 12px color-mix(in srgb, var(--text-color) 65%, transparent);
 	outline: none;
 }
 
@@ -125,10 +226,12 @@ body {
 	height: 1em;
 	background-color: var(--text-color);
 	vertical-align: text-bottom;
+	box-shadow: 0 0 8px color-mix(in srgb, var(--text-color) 55%, transparent);
 	animation: blink 1s step-end infinite;
 }
 
 #prompt-form:not(:focus-within) .block-caret {
 	background-color: transparent;
+	box-shadow: none;
 	animation: none;
 }
