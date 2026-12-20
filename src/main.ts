@@ -1,11 +1,4 @@
-import {
-	CreateWebWorkerMLCEngine,
-	WebWorkerMLCEngine,
-	type ChatCompletionMessageParam,
-	type InitProgressReport,
-} from "@mlc-ai/web-llm";
-
-import { SYSTEM_PROMPT } from "./system-prompt.ts";
+import type { ChatCompletionMessageParam } from "@mlc-ai/web-llm";
 
 import {
 	type ScreenLine,
@@ -20,11 +13,17 @@ import {
 	SCREEN_6,
 	CUTAWAY_BURSTS,
 } from "./screen-templates.ts";
+import {
+	getReply,
+	isEngineReady,
+	startEngine,
+	waitForEngine,
+} from "./engine.ts";
 
-// Types
+/* ==================== Types ==================== */
 type Status = "AUTH" | "CONNECTING" | "CHAT";
 
-// Helpers
+/* ==================== Helpers ==================== */
 const requireElement = <T extends Element>(selector: string): T => {
 	const element = document.querySelector<T>(selector);
 	if (!element) {
@@ -33,7 +32,24 @@ const requireElement = <T extends Element>(selector: string): T => {
 	return element;
 };
 
-// HTML Elements
+/* ==================== Constants ==================== */
+const PASSWORD = "Joshua";
+const INVALID_PASSWORD_MESSAGE = "IDENTIFICATION NOT RECOGNIZED BY SYSTEM";
+const PASSWORD_HINTS = ["NAME", "TITLE OF WEBPAGE", "Joshua"];
+const GREETING = "GREETINGS PROFESSOR FALKEN.";
+const LINK_PROGRESS_PREFIX = "ESTABLISHING LINK TO WOPR";
+const LINK_FAILED_MESSAGE = "UNABLE TO ESTABLISH LINK TO WOPR.";
+const SYSTEM_ERROR_MESSAGE = "SYSTEM ERROR. PLEASE TRY AGAIN.";
+const RESUME_PATH = "/resume";
+const WEBGPU_TEST_URL = "https://webgpureport.org/";
+const MOBILE_QUERY = "(max-width: 768px), (pointer: coarse)";
+const CHARS_PER_SECOND = 20;
+const TEXT_OUTPUT_RATE = 1000 / CHARS_PER_SECOND;
+const PAUSE_TIME = 500;
+const RESUME_REGEX =
+	/(?<![\p{L}\p{N}])(?:isaac(?:['’]?s)?|r[eé]sum[eé]s?|cv|i?bradford)(?![\p{L}\p{N}])/iu;
+
+/* ==================== HTML Elements ==================== */
 const body = document.body;
 const terminal = requireElement<HTMLElement>("#terminal");
 const output = requireElement<HTMLDivElement>("#output");
@@ -42,117 +58,30 @@ const promptLabel = requireElement<HTMLLabelElement>("#prompt-label");
 const typedText = requireElement<HTMLSpanElement>("#typed-text");
 const promptInput = requireElement<HTMLInputElement>("#prompt-input");
 
-// Constants
-const PASSWORD = "Joshua";
-const INVALID_PASSWORD_MESSAGE = "IDENTIFICATION NOT RECOGNIZED BY SYSTEM";
-const PASSWORD_HINTS = ["NAME", "TITLE OF WEBPAGE", "Joshua"];
-const GREETING = "GREETINGS PROFESSOR FALKEN.";
-const LINK_PROGRESS_PREFIX = "ESTABLISHING LINK TO WOPR";
-const LINK_FAILED_MESSAGE = "UNABLE TO ESTABLISH LINK TO WOPR.";
-const FALLBACK_REPLY = "DATA INSUFFICIENT. SHALL WE PLAY A GAME?";
-const MODEL_ID = "Hermes-3-Llama-3.2-3B-q4f16_1-MLC";
-const MAX_HISTORY_MESSAGES = 16;
-const CHARS_PER_SECOND = 20;
-const TEXT_OUTPUT_RATE = 1000 / CHARS_PER_SECOND;
-const PAUSE_TIME = 500;
-const RESUME_REGEX =
-	/(?<![\p{L}\p{N}])(?:isaac(?:['’]?s)?|r[eé]sum[eé]s?|cv|i?bradford)(?![\p{L}\p{N}])/iu;
-
-// Variables
+/* ==================== State ==================== */
 let mode: Status = "AUTH";
-let enginePromise: Promise<WebWorkerMLCEngine>;
-let isEngineReady = false;
-let loadPercent = 0;
-let progressLine: HTMLParagraphElement | null = null;
-
-const messages: ChatCompletionMessageParam[] = [];
-
 let attemptCount = 0;
 let isLocked = false;
+const messages: ChatCompletionMessageParam[] = [];
 
-// Focus
-body.addEventListener("click", () => promptInput.focus());
+/* ==================== Terminal DOM & Typing Helpers ==================== */
+const sleep = (ms: number): Promise<void> =>
+	new Promise((resolve) => setTimeout(resolve, ms));
 
-// Visible input - real input element is hidden for easier custom caret alignment
-promptInput.addEventListener("input", () => {
-	typedText.textContent = promptInput.value;
-});
+const createMessage = (): HTMLDivElement => {
+	const div = document.createElement("div");
+	div.className = "message";
+	output.append(div);
+	return div;
+};
 
-// Prompt form submission
-form.addEventListener("submit", async (event) => {
-	event.preventDefault();
-	if (isLocked) return;
+const createLine = (container: HTMLElement): HTMLParagraphElement => {
+	const p = document.createElement("p");
+	container.append(p);
+	return p;
+};
 
-	const formData = new FormData(form);
-	const promptData = String(formData.get("prompt-input") ?? "").trim();
-
-	isLocked = true;
-	form.reset();
-	typedText.textContent = "";
-
-	if (RESUME_REGEX.test(promptData)) {
-		window.location.href = "/resume";
-		return;
-	}
-
-	if (mode === "AUTH") {
-		if (promptData === PASSWORD) {
-			mode = "CONNECTING";
-			enginePromise = runWorker();
-
-			promptInput.readOnly = true;
-			promptLabel.hidden = true;
-
-			createLine(output).textContent = `LOGON: ${PASSWORD}`;
-			await sleep(PAUSE_TIME);
-
-			await logon(enginePromise);
-
-			promptInput.readOnly = false;
-		} else {
-			form.hidden = true;
-			await addLogonAttempt(promptData);
-			await sleep(PAUSE_TIME);
-			form.hidden = false;
-		}
-	} else if (mode === "CHAT") {
-		if (promptData !== "" && promptData !== null) {
-			form.hidden = true;
-
-			const userMessageDiv = document.createElement("div");
-			userMessageDiv.className = "message";
-			output.append(userMessageDiv);
-
-			messages.push({ role: "user", content: promptData });
-			createLine(userMessageDiv).textContent = promptData;
-
-			const assistantMessageDiv = document.createElement("div");
-			assistantMessageDiv.className = "message";
-			output.append(assistantMessageDiv);
-
-			let reply = "SYSTEM ERROR. PLEASE TRY AGAIN.";
-			try {
-				reply = await getReply(messages);
-				messages.push({ role: "assistant", content: reply });
-			} catch (error) {
-				console.error("WebLLM error:", error);
-			}
-			const line = createLine(assistantMessageDiv);
-			await typeLine(reply, line);
-
-			form.hidden = false;
-		}
-	}
-
-	terminal.scrollTop = terminal.scrollHeight;
-	isLocked = false;
-	promptInput.focus();
-});
-
-// Timer
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-const typeLine = async (text: string, element: HTMLElement) => {
+const typeLine = async (text: string, element: HTMLElement): Promise<void> => {
 	for (const char of text) {
 		element.textContent += char;
 		terminal.scrollTop = terminal.scrollHeight;
@@ -160,34 +89,73 @@ const typeLine = async (text: string, element: HTMLElement) => {
 	}
 };
 
-// Create new paragraph and append it to element
-const createLine = (element: HTMLElement) => {
-	const p = document.createElement("p");
-	element.append(p);
-	return p;
+const formatProgressText = (percent: number): string =>
+	`${LINK_PROGRESS_PREFIX} (${percent}%)`;
+
+const appendTerminalActions = (container: HTMLElement): void => {
+	const actions = document.createElement("div");
+	actions.className = "terminal-actions";
+
+	const links = [
+		{ label: "VIEW RESUME", href: RESUME_PATH, external: false },
+		{ label: "TEST WEBGPU", href: WEBGPU_TEST_URL, external: true },
+	];
+
+	for (const { label, href, external } of links) {
+		const link = document.createElement("a");
+		link.className = "terminal-action";
+		link.href = href;
+		link.textContent = label;
+		if (external) {
+			link.target = "_blank";
+			link.rel = "noopener noreferrer";
+		}
+		actions.append(link);
+	}
+
+	container.append(actions);
 };
 
-// Authentication and output
-const addLogonAttempt = async (promptInput: string) => {
+const hasWebGPU = (): boolean => "gpu" in navigator && Boolean(navigator.gpu);
+
+const isMobileViewport = (): boolean => window.matchMedia(MOBILE_QUERY).matches;
+
+const showCompatibilityNotice = (): void => {
+	const mobile = isMobileViewport();
+	const webgpu = hasWebGPU();
+	if (!mobile && webgpu) return;
+
+	const notice = createMessage();
+	let headline = "";
+	if (!webgpu) {
+		headline += "NOTICE: WEBGPU NOT DETECTED IN THIS BROWSER.\n";
+	}
+	if (mobile) {
+		headline +=
+			"NOTICE: THE WOPR TERMINAL IS BEST EXPERIENCED ON A DESKTOP DISPLAY.";
+	}
+
+	createLine(notice).textContent = headline;
+	appendTerminalActions(notice);
+};
+
+/* ==================== Authentication Output ==================== */
+const addLogonAttempt = async (attempt: string): Promise<void> => {
 	const hintIndex = Math.min(attemptCount++, PASSWORD_HINTS.length - 1);
-	const hint = PASSWORD_HINTS[hintIndex];
+	const hint = PASSWORD_HINTS[hintIndex] ?? PASSWORD;
 
-	const logonAttempt = document.createElement("div");
-	logonAttempt.className = "message";
-	output.append(logonAttempt);
-
-	createLine(logonAttempt).textContent = `LOGON: ${promptInput}`;
+	const logonAttempt = createMessage();
+	createLine(logonAttempt).textContent = `LOGON: ${attempt}`;
 
 	const lines = [INVALID_PASSWORD_MESSAGE, `HINT: ${hint}`];
-
 	for (const text of lines) {
 		const line = createLine(logonAttempt);
 		await typeLine(text, line);
 	}
 };
 
-// Render a single screen line
-const buildLine = (line: ScreenLine) => {
+/* ==================== Screen Rendering & Logon Sequence ==================== */
+const buildLine = (line: ScreenLine): HTMLParagraphElement => {
 	const p = document.createElement("p");
 
 	if (line.length === 0 || (line.length === 1 && line[0] === "")) {
@@ -209,12 +177,11 @@ const buildLine = (line: ScreenLine) => {
 	return p;
 };
 
-const renderScreen = (lines: Screen) => {
+const renderScreen = (lines: Screen): void => {
 	output.replaceChildren(...lines.map(buildLine));
 };
 
-// Load LLM and screens
-const logon = async (enginePromise: Promise<WebWorkerMLCEngine>) => {
+const runLogonSequence = async (): Promise<void> => {
 	// Finish the ~2.4s post-Enter pause while keeping the caret on the blank line
 	await sleep(1900);
 	form.hidden = true;
@@ -268,40 +235,31 @@ const logon = async (enginePromise: Promise<WebWorkerMLCEngine>) => {
 	renderScreen(SCREEN_6);
 	await sleep(800);
 
-	// 00:12.5 – 00:17.2: WOPR blackout, then live load progress if still initializing
+	// 00:12.5 – 00:17.2: Blackout, then live load progress if still initializing
 	output.replaceChildren();
 	output.classList.remove("transition-screen");
 
-	if (!isEngineReady) {
-		const progressBlock = document.createElement("div");
-		progressBlock.className = "message";
-		output.append(progressBlock);
-
-		progressLine = createLine(progressBlock);
-		progressLine.textContent = formatProgressText(loadPercent);
+	if (!isEngineReady()) {
+		const progressBlock = createMessage();
+		const progressLine = createLine(progressBlock);
 
 		try {
-			await enginePromise;
+			await waitForEngine((percent) => {
+				progressLine.textContent = formatProgressText(percent);
+			});
 		} catch (error) {
 			progressLine.textContent = LINK_FAILED_MESSAGE;
-			progressLine = null;
 			throw error;
 		}
 
 		progressLine.textContent = formatProgressText(100);
 		await sleep(250);
-		progressLine = null;
 		output.replaceChildren();
-	} else {
-		await enginePromise;
 	}
 	await sleep(2000);
 
 	// 00:18.4 – 00:20.2: Greeting
-	const greeting = document.createElement("div");
-	greeting.className = "message";
-	output.append(greeting);
-
+	const greeting = createMessage();
 	const greetingLine = createLine(greeting);
 	messages.push(
 		{ role: "user", content: `LOGON: ${PASSWORD}` },
@@ -315,54 +273,109 @@ const logon = async (enginePromise: Promise<WebWorkerMLCEngine>) => {
 	form.hidden = false;
 };
 
-const formatProgressText = (percent: number): string =>
-	`${LINK_PROGRESS_PREFIX} (${percent}%)`;
+/* ==================== Submission Handlers ==================== */
+const handleAuthSubmit = async (promptData: string): Promise<void> => {
+	if (promptData !== PASSWORD) {
+		form.hidden = true;
+		try {
+			await addLogonAttempt(promptData);
+			await sleep(PAUSE_TIME);
+		} finally {
+			form.hidden = false;
+		}
+		return;
+	}
 
-const handleInitProgress = (report: InitProgressReport): void => {
-	const percent = Math.round(Math.min(1, Math.max(0, report.progress)) * 100);
-	loadPercent = Math.max(loadPercent, percent);
-	if (progressLine) {
-		progressLine.textContent = formatProgressText(loadPercent);
+	mode = "CONNECTING";
+	startEngine();
+
+	promptInput.readOnly = true;
+	promptLabel.hidden = true;
+
+	createLine(output).textContent = `LOGON: ${PASSWORD}`;
+	await sleep(PAUSE_TIME);
+
+	try {
+		await runLogonSequence();
+	} catch (error) {
+		console.error("WebLLM initialization failed:", error);
+		const target =
+			output.lastElementChild instanceof HTMLElement
+				? output.lastElementChild
+				: createMessage();
+		appendTerminalActions(target);
+		mode = "AUTH";
+		promptLabel.hidden = false;
+		form.hidden = false;
+	} finally {
+		promptInput.readOnly = false;
 	}
 };
 
-const runWorker = (): Promise<WebWorkerMLCEngine> => {
-	isEngineReady = false;
-	loadPercent = 0;
+const handleChatSubmit = async (promptData: string): Promise<void> => {
+	if (promptData === "") return;
 
-	return CreateWebWorkerMLCEngine(
-		new Worker(new URL("./worker.ts", import.meta.url), { type: "module" }),
-		MODEL_ID,
-		{ initProgressCallback: handleInitProgress },
-	).then((engine) => {
-		isEngineReady = true;
-		loadPercent = 100;
-		return engine;
-	});
-};
+	form.hidden = true;
+	try {
+		const userMessage = createMessage();
+		messages.push({ role: "user", content: promptData });
+		createLine(userMessage).textContent = promptData;
 
-const getReply = async (history: readonly ChatCompletionMessageParam[]) => {
-	const engine = await enginePromise;
-	// Always prepend the system prompt and bound recent turns
-	const contextMessages: ChatCompletionMessageParam[] = [
-		{ role: "system", content: SYSTEM_PROMPT },
-		...history.slice(-MAX_HISTORY_MESSAGES),
-	];
+		const assistantMessage = createMessage();
+		let reply = SYSTEM_ERROR_MESSAGE;
+		try {
+			reply = await getReply(messages);
+			messages.push({ role: "assistant", content: reply });
+		} catch (error) {
+			console.error("WebLLM error:", error);
+		}
 
-	const chunks = await engine.chat.completions.create({
-		messages: contextMessages,
-		temperature: 0.4,
-		top_p: 0.85,
-		max_tokens: 140,
-		frequency_penalty: 0.2,
-		presence_penalty: 0.1,
-		stream: true,
-	});
-
-	let reply = "";
-	for await (const chunk of chunks) {
-		reply += chunk.choices[0]?.delta.content || "";
+		const line = createLine(assistantMessage);
+		await typeLine(reply, line);
+	} finally {
+		form.hidden = false;
 	}
-
-	return reply.trim().toUpperCase() || FALLBACK_REPLY;
 };
+
+/* ==================== Event Listeners ==================== */
+body.addEventListener("click", (event) => {
+	if ((event.target as Element | null)?.closest("a, button")) return;
+	promptInput.focus();
+});
+
+// Visible input - real input element is hidden for easier caret alignment
+promptInput.addEventListener("input", () => {
+	typedText.textContent = promptInput.value;
+});
+
+form.addEventListener("submit", async (event) => {
+	event.preventDefault();
+	if (isLocked) return;
+
+	const formData = new FormData(form);
+	const promptData = String(formData.get("prompt-input") ?? "").trim();
+
+	isLocked = true;
+	form.reset();
+	typedText.textContent = "";
+
+	try {
+		if (RESUME_REGEX.test(promptData)) {
+			window.location.href = RESUME_PATH;
+			return;
+		}
+
+		if (mode === "AUTH") {
+			await handleAuthSubmit(promptData);
+		} else if (mode === "CHAT") {
+			await handleChatSubmit(promptData);
+		}
+	} finally {
+		terminal.scrollTop = terminal.scrollHeight;
+		isLocked = false;
+		promptInput.focus();
+	}
+});
+
+/* ==================== Initialization ==================== */
+showCompatibilityNotice();
