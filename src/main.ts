@@ -22,6 +22,7 @@ import {
 
 /* ==================== Types ==================== */
 type Status = "AUTH" | "CONNECTING" | "CHAT";
+type Role = "user" | "system";
 
 /* ==================== Helpers ==================== */
 const requireElement = <T extends Element>(selector: string): T => {
@@ -159,8 +160,12 @@ const createMessage = (): HTMLDivElement => {
 	return div;
 };
 
-const createLine = (container: HTMLElement): HTMLParagraphElement => {
+const createLine = (
+	container: HTMLElement,
+	role?: Role,
+): HTMLParagraphElement => {
 	const p = document.createElement("p");
+	if (role) p.className = role;
 	container.append(p);
 	return p;
 };
@@ -273,11 +278,11 @@ const addLogonAttempt = async (attempt: string): Promise<void> => {
 	const hint = PASSWORD_HINTS[hintIndex] ?? PASSWORD;
 
 	const logonAttempt = createMessage();
-	createLine(logonAttempt).textContent = `LOGON: ${attempt}`;
+	createLine(logonAttempt, "user").textContent = `LOGON: ${attempt}`;
 
 	const lines = [INVALID_PASSWORD_MESSAGE, `HINT: ${hint}`];
 	for (const text of lines) {
-		const line = createLine(logonAttempt);
+		const line = createLine(logonAttempt, "system");
 		await typeLine(text, line);
 	}
 };
@@ -403,8 +408,9 @@ const runLogonSequence = async (): Promise<void> => {
 	await sleep(2000);
 
 	// 00:18.4 – 00:20.2: Greeting
+	terminal.classList.add("chat-screen");
 	const greeting = createMessage();
-	const greetingLine = createLine(greeting);
+	const greetingLine = createLine(greeting, "system");
 	messages.push(
 		{ role: "user", content: `LOGON: ${PASSWORD}` },
 		{ role: "assistant", content: GREETING },
@@ -461,12 +467,16 @@ const handleChatSubmit = async (promptData: string): Promise<void> => {
 
 	form.hidden = true;
 	try {
-		const userMessage = createMessage();
+		const currentMessage =
+			output.lastElementChild instanceof HTMLDivElement &&
+			output.lastElementChild.classList.contains("message")
+				? output.lastElementChild
+				: createMessage();
 		messages.push({ role: "user", content: promptData });
-		createLine(userMessage).textContent = promptData;
+		createLine(currentMessage, "user").textContent = promptData;
 
-		const assistantMessage = createMessage();
-		const line = createLine(assistantMessage);
+		const nextMessage = createMessage();
+		const line = createLine(nextMessage, "system");
 
 		if (GAMES_LIST_REGEX.test(promptData)) {
 			messages.push({ role: "assistant", content: GAMES_LIST_TEXT });

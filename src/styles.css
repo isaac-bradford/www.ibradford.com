@@ -221,6 +221,15 @@ body::after {
 	margin-bottom: 1.25lh;
 }
 
+#terminal .message .user + .system,
+#terminal .message .system + .user {
+	margin-top: 0.5lh;
+}
+
+#terminal.chat-screen #output > .message:last-child {
+	margin-bottom: 0.5lh;
+}
+
 #typed-text {
 	white-space: pre-wrap;
 	word-break: break-all;
