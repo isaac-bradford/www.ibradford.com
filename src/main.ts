@@ -47,6 +47,9 @@ const MOBILE_NOTICE =
 const RESUME_PATH = "/resume";
 const GITHUB_REPO_URL = "https://github.com/isaac-bradford/www.ibradford.com";
 const ENABLE_WEBGPU_BASE_URL = "https://enablegpu.com/";
+const GITHUB_ACTION_LABEL = "VIEW GITHUB";
+const RESUME_ACTION_LABEL = "VIEW RESUME";
+const ENABLE_WEBGPU_ACTION_LABEL = "HOW TO ENABLE WEBGPU";
 const MOBILE_QUERY =
 	"(max-width: 768px), (pointer: coarse) and (not (any-pointer: fine))";
 const CHARS_PER_SECOND = 20;
@@ -224,10 +227,10 @@ const appendTerminalActions = (
 	actions.className = "terminal-actions";
 
 	const links = [
-		{ label: "VIEW GITHUB", href: GITHUB_REPO_URL },
-		{ label: "VIEW RESUME", href: RESUME_PATH },
+		{ label: GITHUB_ACTION_LABEL, href: GITHUB_REPO_URL },
+		{ label: RESUME_ACTION_LABEL, href: RESUME_PATH },
 		...(includeWebGpuGuide
-			? [{ label: "HOW TO ENABLE WEBGPU", href: getEnableWebGpuUrl() }]
+			? [{ label: ENABLE_WEBGPU_ACTION_LABEL, href: getEnableWebGpuUrl() }]
 			: []),
 	];
 
@@ -252,14 +255,15 @@ const isMobileViewport = (): boolean => window.matchMedia(MOBILE_QUERY).matches;
 const showCompatibilityNotice = (): void => {
 	const mobile = isMobileViewport();
 	const webgpu = hasWebGPU();
-	if (!mobile && webgpu) return;
 
 	const notice = createMessage();
 	const notices: string[] = [];
 	if (!webgpu) notices.push(WEBGPU_NOTICE);
 	if (mobile) notices.push(MOBILE_NOTICE);
 
-	createLine(notice).textContent = notices.join("\n");
+	if (notices.length > 0) {
+		createLine(notice).textContent = notices.join("\n");
+	}
 	appendTerminalActions(notice, !webgpu);
 };
 
